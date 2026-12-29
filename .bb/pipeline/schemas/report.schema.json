@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pipeline report (runtime additionally enforces 80 words)",
+  "type": "object",
+  "required": [
+    "status",
+    "files",
+    "check_result",
+    "problem"
+  ],
+  "properties": {
+    "status": {
+      "enum": [
+        "done",
+        "failed",
+        "accepted",
+        "rejected"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "check_result": {
+      "type": "string"
+    },
+    "problem": {
+      "type": "string"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40,64}$"
+    }
+  }
+}
