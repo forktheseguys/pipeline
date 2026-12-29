@@ -647,10 +647,10 @@ def install(repo, tick_only=False):
             script.write_text('import subprocess, sys\nr = subprocess.run('+repr([sys.executable,str(HERE/'pipeline.py'),'--repo',str(repo),*args])+', timeout=850)\nsys.exit(r.returncode)\n')
             base=['bb','automation']
             if name in saved:
-                argv=base+['update',saved[name],'--project',settings['project_id'],'--script-file',str(script),'--cron',cron,'--timezone',settings.get('timezone','Europe/Berlin')]
+                argv=base+['update',saved[name],'--project',settings['project_id'],'--script-file',str(script),'--cron',cron,'--timezone',settings.get('timezone','UTC')]
             else:
                 argv=base+['create','--project',settings['project_id'],'--name','Pipeline '+name+' '+str(repo),
-                    '--cron',cron,'--timezone',settings.get('timezone','Europe/Berlin'),'--script-file',str(script),
+                    '--cron',cron,'--timezone',settings.get('timezone','UTC'),'--script-file',str(script),
                     '--interpreter','python3','--timeout','15m','--working-directory',str(repo)]
             result=json.loads(command(argv+['--json']))
             aid=result.get('id') or result.get('automation',{}).get('id')

@@ -1,6 +1,6 @@
 {
   "project_id": "proj_example",
-  "timezone": "Europe/Berlin",
+  "timezone": "UTC",
   "roles": {
     "clarify": {
       "provider": "claude-code",
