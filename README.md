@@ -19,7 +19,7 @@ You need:
 - Pi Roam, with Anthropic, OpenAI Codex or both signed in
 - Python 3.9 or later, and Git 2.38 or later. No Python packages.
 
-**Update:** `git -C ~/.config/pi/pipeline pull`
+**Update:** `git -C ~/.config/pi/pipeline pull`, while no run is going
 
 ## Use
 
@@ -76,7 +76,7 @@ Accepted work collects on a branch named `pipeline/<run>`. The planning, buildin
 
 ## Settings
 
-[`.bb/pipeline/settings.json`](.bb/pipeline/settings.json):
+[`pipeline/settings.json`](pipeline/settings.json):
 
 | Setting | Shipped as |
 | --- | --- |
@@ -94,16 +94,14 @@ A run keeps the settings it started with. After a blocked run the chat's agent m
 | Folder | |
 | --- | --- |
 | [`roam/pipeline`](roam/pipeline/SKILL.md) | The skill Pi loads |
-| [`.bb/skills`](.bb/skills) | The rules for the chat's agent and for each role |
-| [`.bb/pipeline`](.bb/pipeline/README.md) | The program that runs it, its full reference and its tests |
-
-`.bb` is there because the pipeline began in bb, another app for agents, and still runs there. [The reference](.bb/pipeline/README.md) says how. Use a checkout with one of the two, not both.
+| [`skills`](skills) | The rules for each role: plan, build, review, summary |
+| [`pipeline`](pipeline/README.md) | The program that runs it, its full reference and its tests |
 
 Run the tests, about 11 minutes, or a quick dry run with made-up agents and real git:
 
 ```sh
-python3 -m unittest discover -s .bb/pipeline/tests
-python3 .bb/pipeline/pipeline.py dry-run
+python3 -m unittest discover -s pipeline/tests
+python3 pipeline/pipeline.py dry-run
 ```
 
 ## License
