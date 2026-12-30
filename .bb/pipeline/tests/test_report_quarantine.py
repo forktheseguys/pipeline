@@ -1,19 +1,52 @@
-"""Folders in a build report: tolerated now, and the old quarantine can be reconciled."""
+"""A build report's file list is a description. Git decides, and the old quarantine can be reconciled."""
 from test_repair_replay import Flow, unittest, Path, load_json, atomic_json, pipeline, controller, patch
+import json
 import candidates
 import resume
+import test_repair_candidates as fixture
 
 
 class ReportedPaths(unittest.TestCase):
-    def test_only_approved_files_and_their_folders(self):
-        expected = ['src/ui/a/a.ts', 'src/ui/a/a.css', 'README.md']
-        for files in (['src/ui/a/a.ts'], ['src/ui/a/'], ['src/ui/a'], ['src/ui/', 'README.md'], ['src/ui/*/'],
-                      ['README.md', '14 more seeded unchanged'], ['.pipeline-artifacts/reproduction.json'], ['src/ui/{a,b}/a.ts']):
-            candidates._check_reported(files, expected)
-        for files in (None, [], 'src/ui/a/', ['/'], ['src/ui/b/'], ['src/u'], ['../src/ui/a/'], ['src//'],
-                      ['/src/ui/a/'], ['.pipeline-artifacts/../tools/x.ts'], ['src/ui/a/b.ts'], ['tools/x.ts', '3 more'], [3]):
-            with self.subTest(files=files), self.assertRaises(ValueError):
-                candidates._check_reported(files, expected)
+    """The base tracks answer.txt; this task owns only work.txt."""
+    git, commit, binding = fixture.Replay.git, fixture.Replay.commit, fixture.Replay.binding
+
+    def setUp(self):
+        fixture.Replay.setUp(self)
+        self.task['expected_files'] = ['work.txt']
+        self.git('reset', '-q', '--hard', self.base, cwd=self.work)
+        self.commit('work.txt', 'new\n')
+
+    def preserve(self, *files):
+        binding = self.binding()
+        report = self.rd/'validated/a-1-build.json'
+        report.parent.mkdir(exist_ok=True)
+        report.write_text(json.dumps(dict(commit=binding['candidate'], files=files)))
+        return candidates.preserve(self.repo, self.rd, binding)
+
+    def test_the_reported_list_never_stops_a_run(self):
+        for files in (['work.txt', 'answer.txt'], ['answer.txt'], ['src/', '3 more unchanged'], ['never-written.txt'],
+                      ['../answer.txt'], [str(self.work/'.pipeline-artifacts/notes.md')], []):
+            with self.subTest(files=files):
+                receipt = self.preserve(*files)
+                self.assertEqual(receipt['binding']['task']['expected_files'], ['work.txt'])
+                candidates.verify_receipt(self.repo, self.rd, receipt, self.task, self.base)
+
+    def test_a_real_change_to_a_listed_file_is_refused(self):
+        clean = self.git('rev-parse', 'HEAD', cwd=self.work).strip()
+        def edit(): self.commit('answer.txt', 'unexpected\n')
+        def restore(): edit(); self.commit('answer.txt', 'seed\n')
+        def mode():
+            (self.work/'answer.txt').chmod(0o755)
+            self.git('commit', '-qam', 'mode', cwd=self.work)
+        def delete():
+            self.git('rm', '-q', 'answer.txt', cwd=self.work)
+            self.git('commit', '-qm', 'delete', cwd=self.work)
+        for change in (edit, restore, mode, delete):
+            with self.subTest(change=change.__name__):
+                change()
+                with self.assertRaisesRegex(ValueError, 'Intermediate commit escapes scope'):
+                    self.preserve('work.txt', 'answer.txt')
+                self.git('reset', '-q', '--hard', clean, cwd=self.work)
 
 
 class ReportQuarantine(Flow, unittest.TestCase):
@@ -34,20 +67,20 @@ class ReportQuarantine(Flow, unittest.TestCase):
         atomic_json(source/'state.json', state)
         self.run_dir = self.successor(source)
 
-    def build(self, task, folders):
+    def build(self, task, files=None):
         tree = Path(task['worktree']); name = task['expected_files'][0]
         (tree/name).parent.mkdir(parents=True); (tree/name).write_text('header\n41\n')
         self.git(tree, 'add', name); self.git(tree, 'commit', '-qm', task['id'])
         atomic_json(task['report_path'], dict(status='done', commit=self.git(tree, 'rev-parse', 'HEAD'),
-                    files=[str(Path(name).parent)+'/' if folders else name], check_result='passed', problem=''))
+                    files=files or [name], check_result='passed', problem=''))
         self.backend.finish(task['thread_id'])
 
-    def reviewing(self):
+    def reviewing(self, files=('src/a/',)):
         state = self.tick(self.run_dir)
         a, b, c = state['tasks']
         self.assertEqual([t['status'] for t in state['tasks']], ['building', 'building', 'pending'],
                          [t.get('reason') for t in state['tasks']])
-        self.build(a, True); self.build(b, False)
+        self.build(a, list(files)); self.build(b)
         state = self.tick(self.run_dir)
         self.assertEqual([t['status'] for t in state['tasks'][:2]], ['reviewing', 'reviewing'],
                          [t.get('reason') for t in state['tasks']])
@@ -59,9 +92,9 @@ class ReportQuarantine(Flow, unittest.TestCase):
                     check_result='x', problem='expected 42 got 41'))
         self.backend.finish(a['thread_id'])
 
-    def quarantined(self):
-        self.reject_a(self.reviewing())
-        old = ValueError('Scope requires literal relative file paths')
+    def quarantined(self, files=('src/a/',), reason='Scope requires literal relative file paths'):
+        self.reject_a(self.reviewing(files))
+        old = ValueError(reason)
         with patch.object(controller._Tick, 'preserve_candidate', side_effect=old), \
              patch.object(controller, 'NEVER_LAUNCHED', ('status',)):
             self.tick(self.run_dir)
@@ -79,6 +112,18 @@ class ReportQuarantine(Flow, unittest.TestCase):
         self.assertNotEqual(state['status'], 'quarantined', state.get('reason'))
         self.assertFalse(state['tasks'][0].get('quarantined'))
         self.assertEqual(len(self.receipts(self.run_dir)), 1)
+
+    def test_inherited_file_in_report_no_longer_quarantines(self):
+        self.reject_a(self.reviewing(['src/a/answer.txt', 'answer.txt']))
+        state = self.tick(self.run_dir)
+        self.assertNotEqual(state['status'], 'quarantined', state['tasks'][0].get('reason'))
+        self.assertEqual(len(self.receipts(self.run_dir)), 1)
+
+    def test_reconcile_releases_a_run_stopped_over_an_inherited_file(self):
+        self.quarantined(['src/a/answer.txt', 'answer.txt'], 'Report scope mismatch')
+        self.assertEqual(self.reconcile(True)['status'], 'blocked')
+        self.assertEqual(len(self.receipts(self.run_dir)), 2)
+        resume.prepare(self.repo, self.run_dir.name, self.backend, incremental_repair=True)
 
     def test_unlaunched_task_is_not_quarantined_with_the_run(self):
         self.reject_a(self.reviewing())

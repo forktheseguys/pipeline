@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -33,6 +34,12 @@ class ChecksTests(unittest.TestCase):
     def work(self, task='task', attempt=1):
         return checks.create_worktree(self.repo, self.run, task, attempt, self.base)
 
+    def wait(self, done, seconds=60):
+        until = time.monotonic() + seconds
+        while not done():
+            self.assertLess(time.monotonic(), until, 'Condition never became true')
+            time.sleep(.02)
+
     def commit(self, work, name='a.txt', content='changed\n'):
         (work / name).write_text(content)
         self.git('add', name, cwd=work)
@@ -43,21 +50,17 @@ class ChecksTests(unittest.TestCase):
         ready, late = self.root / 'ready', self.root / 'late'
         command = [sys.executable, '-c',
                    f'from pathlib import Path; import time; Path({str(ready)!r}).touch(); '
-                   f'time.sleep(1); Path({str(late)!r}).touch()']
+                   f'time.sleep(20); Path({str(late)!r}).touch()']
         logs = self.run / 'checks' / 'orphan'
         code = (f'import sys; from pathlib import Path; sys.path.insert(0,{str(Path(checks.__file__).parent)!r}); '
                 f'import checks; checks._execute(Path({str(self.root)!r}), [{command!r}], '
-                f'Path({str(logs)!r}), 10)')
+                f'Path({str(logs)!r}), 60)')
         parent = subprocess.Popen([sys.executable, '-c', code])
         try:
-            until = time.monotonic() + 5
-            while not ready.exists() and time.monotonic() < until:
-                time.sleep(.02)
-            self.assertTrue(ready.exists())
-            parent.kill(); parent.wait(timeout=3)
-            time.sleep(1.2)
+            self.wait(ready.exists)
+            parent.kill(); parent.wait(timeout=60)
+            self.wait(lambda: checks.processes_stopped(self.run))
             self.assertFalse(late.exists())
-            self.assertTrue(checks.processes_stopped(self.run))
             record = json.loads(next(logs.glob('*.process.json')).read_text())
             self.assertTrue(record['parent_died'])
         finally:
@@ -65,27 +68,26 @@ class ChecksTests(unittest.TestCase):
                 parent.kill(); parent.wait()
 
     def test_success_cannot_leave_background_writer(self):
-        late = self.root / 'late'
-        child = f'from pathlib import Path; import time; time.sleep(1); Path({str(late)!r}).touch()'
-        command = [sys.executable, '-c', f'import subprocess,sys; subprocess.Popen([sys.executable,"-c",{child!r}])']
-        result = checks._execute(self.root, [command], self.run / 'checks', 5)
+        command = [sys.executable, '-c', 'import subprocess; print(subprocess.Popen(["sleep", "300"]).pid)']
+        result = checks._execute(self.root, [command], self.run / 'checks', 60)
         self.assertTrue(result['passed'], result)
-        time.sleep(1.2)
-        self.assertFalse(late.exists())
+        writer = int(Path(result['results'][0]['log']).read_text())
+        def gone():
+            try: os.kill(writer, 0)
+            except ProcessLookupError: return True
+        self.wait(gone, 30)
 
     def test_total_batch_budget_and_fail_fast(self):
         command = [sys.executable, '-c', 'import time; time.sleep(.4)']
-        started = time.monotonic()
-        result = checks._execute(self.root, [command] * 5, self.run / 'checks', .7)
+        result = checks._execute(self.root, [command] * 50, self.run / 'checks', 1)
         self.assertFalse(result['passed'])
-        self.assertLess(time.monotonic() - started, 2)
-        self.assertLess(len(result['results']), 5)
-        result = checks._execute(self.root, [[sys.executable, '-c', 'exit(4)'], command], self.run / 'checks', 5)
+        self.assertLess(len(result['results']), 4)  # Three already take longer than the batch may.
+        result = checks._execute(self.root, [[sys.executable, '-c', 'exit(4)'], command], self.run / 'checks', 60)
         self.assertEqual(len(result['results']), 1)
 
     def test_lost_group_anchor_fails_closed(self):
         command = [sys.executable, '-c', 'import os,signal; os.kill(os.getppid(),signal.SIGKILL)']
-        result = checks._execute(self.root, [command], self.run / 'checks', 3)
+        result = checks._execute(self.root, [command], self.run / 'checks', 60)
         self.assertFalse(result['passed'])
         self.assertFalse(checks.processes_stopped(self.run))
         record = json.loads(Path(result['results'][0]['process_record']).read_text())
@@ -116,7 +118,7 @@ class ChecksTests(unittest.TestCase):
         review = checks.prepare_review(self.repo, self.run, 'task', 1, commit)
         self.assertEqual(self.git('rev-parse', 'HEAD', cwd=review).strip(), commit)
         self.assertEqual((self.repo / 'a.txt').read_text(), 'base\n')
-        result = checks.run_checks(review, [[sys.executable, '-c', 'print("ok")']], self.run / 'logs', 5)
+        result = checks.run_checks(review, [[sys.executable, '-c', 'print("ok")']], self.run / 'logs', 60)
         self.assertTrue(result['passed'])
         self.assertTrue(Path(result['results'][0]['log']).is_file())
 
@@ -133,16 +135,17 @@ class ChecksTests(unittest.TestCase):
         work = self.work()
         # Only the timeout case should race the one-second deadline. Check
         # that the mutation actually ran even on a busy test host.
-        for code, timeout in [('raise SystemExit(4)', 10), ('import time; time.sleep(3)', 1),
-                              ('open("a.txt","w").write("dirty")', 10)]:
+        for code, timeout in [('raise SystemExit(4)', 60), ('import time; time.sleep(60)', 1),
+                              ('open("a.txt","w").write("dirty")', 60)]:
             result = checks.run_checks(work, [[sys.executable, '-c', code]], self.run / 'logs', timeout)
             self.assertFalse(result['passed'])
+            self.assertEqual(result['results'][0]['timed_out'], timeout == 1)
         self.assertEqual((work/'a.txt').read_text(), 'dirty')
         self.assertFalse(checks.run_checks(work, [], self.run / 'logs', 1)['passed'])
 
     def test_ignored_artifacts_allowed(self):
         work = self.work()
-        result = checks.run_checks(work, [[sys.executable, '-c', 'import os; os.mkdir("build"); open("build/x","w").write("x")']], self.run / 'logs', 5)
+        result = checks.run_checks(work, [[sys.executable, '-c', 'import os; os.mkdir("build"); open("build/x","w").write("x")']], self.run / 'logs', 60)
         self.assertTrue(result['passed'])
         self.assertEqual(checks.pin_commit(work, self.base, ['a.txt']), self.base)
 
@@ -164,7 +167,7 @@ class ChecksTests(unittest.TestCase):
     def test_hook_failure_and_claude_configuration(self):
         work = self.work()
         task = {'expected_files': ['a.txt'], 'lint': [sys.executable, '-c', 'raise SystemExit(7)'], 'tests': [sys.executable, '-c', 'pass'], 'check': [sys.executable, '-c', 'pass']}
-        checks.install_hooks(work, task, {'limits': {'check_timeout_seconds': 5}}, self.run)
+        checks.install_hooks(work, task, {'limits': {'check_timeout_seconds': 60}}, self.run)
         (work / 'a.txt').write_text('changed')
         self.git('add', 'a.txt', cwd=work)
         result = subprocess.run(['git', '-C', str(work), 'commit', '-qm', 'blocked'], capture_output=True)
@@ -203,7 +206,7 @@ class ChecksTests(unittest.TestCase):
         work = self.work()
         ok = [sys.executable, '-c', 'pass']
         task = {'expected_files': ['a.txt'], 'lint': ok, 'tests': ok, 'check': ok}
-        checks.install_hooks(work, task, {'limits': {'check_timeout_seconds': 5}}, self.run)
+        checks.install_hooks(work, task, {'limits': {'check_timeout_seconds': 60}}, self.run)
         self.assertEqual(self.git('status', '--porcelain', cwd=work), '')
         (work / 'a.txt').write_text('accepted')
         self.git('add', '.', cwd=work)
@@ -227,7 +230,7 @@ class ChecksTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.pin_commit(work, self.base, ['b.txt'])
         checks.pin_commit(work, self.base, ['a.txt', 'b.txt'])
-        result = checks.run_checks(work, [['/nonexistent/pipeline-command']], self.run / 'logs', 5)
+        result = checks.run_checks(work, [['/nonexistent/pipeline-command']], self.run / 'logs', 60)
         self.assertFalse(result['passed'])
         self.assertTrue(result['results'][0]['error'])
 

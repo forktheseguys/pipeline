@@ -28,7 +28,7 @@ class ControllerTests(unittest.TestCase):
         self.rd = self.root / 'run'; self.rd.mkdir()
         self.b = FakeBackend()
         self.settings = {'project_id':'p','roles':{r:{'provider':'fake','model':r+'-model','reasoning':'high'} for r in ('clarify','build','review','summary')},
-                         'limits':{'parallel':3,'max_spawns':30,'max_attempts':3,'run_hours':24,'attempt_max_minutes':30,'permission_stall_minutes':10,'lease_ttl_ticks':2,'tick_seconds':60,'check_timeout_seconds':10}}
+                         'limits':{'parallel':3,'max_spawns':30,'max_attempts':3,'run_hours':24,'attempt_max_minutes':30,'permission_stall_minutes':10,'lease_ttl_ticks':2,'tick_seconds':60,'check_timeout_seconds':120}}
         self.init(['a'])
 
     def init(self, names, scopes=None, **limits):
@@ -269,6 +269,18 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(s['tasks'][0]['attempt'],2)
         self.assertIn('authoritative checks failed',s['tasks'][0]['feedback']['problem'])
         self.assertFalse(any(c[0]=='spawn' and c[1]=='review' for c in self.b.calls))
+
+    def test_builder_is_told_why_checks_stopped(self):
+        cut = {'passed': False, 'results': [{'passed': False, 'timed_out': True, 'error': None}]}
+        spent = {'passed': False, 'results': [], 'reason': 'check budget exhausted'}
+        task = self.tick()['tasks'][0]
+        for now, (result, told) in enumerate([(cut, 'command timed out'), (spent, 'check budget exhausted')], 2):
+            with self.subTest(told):
+                self.finish_build(task)
+                with patch.object(controller.checks, 'run_checks', return_value=result):
+                    task = self.tick(now)['tasks'][0]
+                self.assertEqual(task['feedback']['problem'], 'authoritative checks failed or modified checkout: ' + told)
+                self.assertEqual(task['feedback']['failure_class'], 'implementation')
 
     def test_review_rejection_feedback_and_new_attempt(self):
         t=self.tick()['tasks'][0]; self.finish_build(t)

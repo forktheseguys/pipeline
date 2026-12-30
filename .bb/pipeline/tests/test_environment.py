@@ -83,7 +83,7 @@ print('isolated environment verified')''']
         with patch.dict(os.environ, self.contamination()):
             result = checks.run_checks(self.work, [self.probe()] * 3 + [
                 ['env', 'NODE_ENV=production', sys.executable, '-c',
-                 'import os; assert os.environ["NODE_ENV"]=="production"']], self.run / 'logs', 20)
+                 'import os; assert os.environ["NODE_ENV"]=="production"']], self.run / 'logs', 120)
         self.assertTrue(result['passed'], result)
         self.assertEqual(len(result['results']), 4)
         # Only worktree support/config may change, never nested git-init contamination.
@@ -122,7 +122,7 @@ print('isolated environment verified')''']
         self.git('add', '-f', 'node_modules', cwd=self.work)
         self.git('commit', '-qm', 'tracked symlink', cwd=self.work)
         with self.assertRaisesRegex(ValueError, 'untracked Git dependency'):
-            checks.run_checks(self.work, [], self.run / 'logs', 5)
+            checks.run_checks(self.work, [], self.run / 'logs', 60)
         self.assertTrue((self.work / 'node_modules').is_symlink())
 
     def test_setup_command_symlink_gets_local_cache_view(self):
@@ -135,7 +135,7 @@ print('isolated environment verified')''']
             [sys.executable, '-c', f'from pathlib import Path; Path("node_modules").symlink_to({str(target)!r}, target_is_directory=True)'],
             [sys.executable, '-c', 'from pathlib import Path; p=Path("node_modules"); assert not p.is_symlink(); assert (p/"package").is_symlink(); assert not (p/".vitest-cache").exists(); (p/".vite-temp").mkdir(); (p/".vite-temp/config").write_text("local")'],
         ]
-        result = checks.run_checks(self.work, commands, self.run / 'logs', 10)
+        result = checks.run_checks(self.work, commands, self.run / 'logs', 60)
         self.assertTrue(result['passed'], result)
         self.assertEqual(list((target / '.vite-temp').iterdir()), [])
 

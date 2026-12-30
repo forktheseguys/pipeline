@@ -9,7 +9,7 @@ Run the approved lint, tests, and acceptance argv commands after edits, preservi
 
 Commit owned changes and leave a clean tracked/untracked tree (ignored build artifacts are allowed). Never integrate into the user's main branch, reset/clean another checkout, or start retries yourself. Report a blocker when scope, permissions, or checks prevent completion.
 
-Write JSON to the assigned report path: status (done/failed), files (array), check_result, problem, commit (exact HEAD hash). All textual values combined must be at most 80 words. The problem is one concise sentence or empty. Return only the report path and bounded status; full logs stay in artifacts.
+Write JSON to the assigned report path: status (done/failed), files (array of paths you changed), check_result, problem, commit (exact HEAD hash). All textual values combined must be at most 80 words. The problem is one concise sentence or empty. Return only the report path and bounded status; full logs stay in artifacts.
 
 The controller stages role instructions, spec and approved inputs under the assigned worktree’s .pipeline-artifacts directory. Use these local paths. Save detailed diagnostics in artifact_path and cite them in the compact report before returning, including when blocked. State the observed error and next action; missing output or inactivity alone does not establish a permission failure. Do not retry infrastructure/provider/permission failures or broaden permissions yourself.
 

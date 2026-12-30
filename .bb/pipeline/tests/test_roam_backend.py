@@ -22,7 +22,7 @@ class RoamBackendTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(); self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name); self.seen = []; self.answers = {}
-        self.backend = RoamBackend(self.dir, timeout=5)
+        self.backend = RoamBackend(self.dir, timeout=60)
         self.live = True; self.addCleanup(setattr, self, 'live', False)
 
     def serve(self, **answers):
@@ -67,16 +67,19 @@ class RoamBackendTest(unittest.TestCase):
             def ask(op, **_):
                 return {} if op == 'stop' else {'name': 'w', 'state': next(seen, last), 'model': None}
             with self.subTest(states), patch.object(self.backend, '_ask', side_effect=ask) as asked:
-                self.backend.stop_wait, self.backend.stop_poll = 0.3, 0.01
+                self.backend.stop_wait, self.backend.stop_poll = 30 if confirmed else 0.3, 0.01
                 self.assertIs(self.backend.stop('w'), confirmed)
                 self.assertEqual([c.args[0] for c in asked.call_args_list].count('stop'), 1)
 
     def test_refusal_and_missing_bridge_are_told_apart(self):
         self.backend.timeout = 0.3
         with self.assertRaisesRegex(RuntimeError, 'was not started'): self.backend.tell('main', 'hi')
-        taken = threading.Timer(0.1, lambda: [p.unlink() for p in self.dir.glob('req-*')]); taken.start()
+        def take():
+            while not (found := list(self.dir.glob('req-*'))): time.sleep(0.01)
+            found[0].unlink()
+        self.backend.timeout = 3; threading.Thread(target=take, daemon=True).start()
         with self.assertRaisesRegex(RuntimeError, 'unknown'): self.backend.tell('main', 'hi')
-        self.backend.timeout = 5; self.serve(stop={'error': 'gone'})
+        self.backend.timeout = 60; self.serve(stop={'error': 'gone'}, show={'error': 'gone'})
         self.assertFalse(self.backend.stop('w'))
 
     def test_host_is_chosen_by_the_bridge_and_bound_to_the_checkout(self):

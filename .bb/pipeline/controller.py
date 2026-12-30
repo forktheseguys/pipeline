@@ -656,10 +656,11 @@ class _Tick:
         self.boundary()
         if (not result['passed'] or _git(tree, 'rev-parse', 'HEAD') != commit
                 or _git(tree, 'status', '--porcelain', '--untracked-files=all')):
-            detail = ''
+            detail = str(result.get('reason') or '')
             for item in result.get('results', []):
                 if not item.get('passed', True):
-                    detail = str(item.get('error') or '')
+                    # Never the word "timeout": classify_failure would call this a lost worker.
+                    detail = 'command timed out' if item.get('timed_out') else str(item.get('error') or '')
                     if item.get('log'):
                         with Path(item['log']).open('rb') as stream:
                             stream.seek(0, 2)

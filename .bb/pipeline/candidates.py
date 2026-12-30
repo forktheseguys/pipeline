@@ -82,26 +82,6 @@ def diff_digest(repo, base, candidate):
                                '--no-textconv', '--no-renames', base, candidate, '--').stdout).hexdigest()
 
 
-def _check_reported(files, expected):
-    """Refuse a report that names a path outside the approved files.
-
-    Reports are capped at 80 words, so workers shorten this list to folders,
-    globs or phrases ("14 more unchanged"). Those are descriptions and prove
-    nothing: every path actually changed is checked against Git separately.
-    """
-    if not isinstance(files, list) or not files or any(not isinstance(n, str) for n in files):
-        raise ValueError('Expected files must be a nonempty array')
-    for name in files:
-        if re.search(r'[\s*?\[\]{}]', name):
-            continue
-        # The worker's own evidence. Git never tracks it, so it cannot reach the candidate.
-        if name.startswith('.pipeline-artifacts/') and '..' not in name.split('/'):
-            continue
-        folder = name if name.endswith('/') else name + '/'
-        if name not in expected and (name == '/' or not any(e.startswith(folder) for e in expected)):
-            raise ValueError('Report scope mismatch')
-
-
 def _oid(value):
     if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', value):
         raise ValueError('Full object ID required')
@@ -186,7 +166,7 @@ def _validate(repo, rd, binding, require_worktree):
         report = _read(path)
         if report.get('commit') != b['candidate']:
             raise ValueError('Report revision mismatch')
-        _check_reported(report.get('files'), b['task']['expected_files'])
+        # Its file list is the worker's description. The commit walk below checks the real changes.
     if _text(repo, 'rev-parse', b['candidate'] + '^{tree}') != b['tree']:
         raise ValueError('Tree mismatch')
     if _git(repo, 'merge-base', '--is-ancestor', b['base'], b['candidate'], check=False).returncode:
