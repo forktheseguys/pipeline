@@ -295,7 +295,7 @@ def _execute(worktree, commands, log_dir, timeout, progress=None):
             return {'passed': False, 'results': results, 'reason': 'check budget exhausted'}
         log = log_dir / ('%03d-%s.log' % (index, uuid.uuid4().hex))
         record_path = log.with_suffix('.process.json')
-        started = time.monotonic()
+        started, expired = time.monotonic(), False
         record = dict(state='intent', controller_owned=progress is not None, worktree=str(Path(worktree).resolve()),
                       command=command, timeout=remaining, timed_out=False, error=None)
         _atomic(record_path, record)  # Intent precedes any process creation.
@@ -309,6 +309,7 @@ def _execute(worktree, commands, log_dir, timeout, progress=None):
                     if progress:
                         progress()
                     if time.monotonic() >= deadline:
+                        expired = True  # Usually ahead of the supervisor's own, later clock.
                         supervisor.stdin.close()  # EOF requests supervised termination.
                         supervisor.wait(timeout=8)
                         break
@@ -321,7 +322,7 @@ def _execute(worktree, commands, log_dir, timeout, progress=None):
         passed = (record.get('state') == 'terminated' and record.get('returncode') == 0
                   and not record.get('timed_out') and not record.get('parent_died'))
         results.append(dict(command=command, returncode=record.get('returncode', -1),
-                            timed_out=record.get('timed_out', False), passed=passed,
+                            timed_out=not passed and (expired or record.get('timed_out', False)), passed=passed,
                             log=str(log), process_record=str(record_path),
                             duration_seconds=time.monotonic()-started, error=record.get('error')))
         if not passed:
