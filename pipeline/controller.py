@@ -501,10 +501,15 @@ class _Tick:
             durable_diff = self.rd / 'diffs' / f'{task["id"]}-{task["attempt"]}.diff'
             durable_diff.parent.mkdir(parents=True, exist_ok=True)
             durable_diff.write_text(diff, encoding='utf-8')
+            if task.get('repair_seed'):
+                (inputs / 'repair.diff').write_text(
+                    _git(worktree, 'diff', '--no-ext-diff', '--no-textconv', '--binary',
+                         task['repair_seed']['binding']['candidate'], task['commit']), encoding='utf-8')
         instructions = {'task': {k: task[k] for k in MANIFEST_KEYS} if role != 'summary' else None,
                         'report_path': str(report), 'commit': task.get('commit'),
                         'spec_path': str(inputs / 'spec.md'), 'artifact_path': str(artifacts),
                         'diff_path': str(inputs / 'changes.diff') if role == 'review' else None, 'worktree': str(worktree),
+                        'repair_diff_path': str(inputs / 'repair.diff') if (inputs / 'repair.diff').exists() else None,
                         'checks_path': str(artifacts / 'checks'),
                         'base_commit': task.get('base_commit'), 'feedback': task.get('feedback') if role == 'build' else None}
         if role in ('build','review') and self.settings.get('recovery_plan',{}).get('enabled'):

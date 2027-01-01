@@ -35,6 +35,31 @@ class BriefStatus(unittest.TestCase):
         self.assertEqual(a['reason'], 'capacity exhausted')
         self.assertNotIn('last_failed_attempt', b)
 
+    def test_open_advisories_of_the_whole_lineage(self):
+        def note(criterion, outcome):
+            return dict(criterion=criterion, check='c', path='p', location='l', input='i', expected='e',
+                        actual=criterion + ' ' + outcome, outcome=outcome)
+
+        def put(rd, task, attempt, *cases):
+            path = rd/'attempts'/task/str(attempt)/'findings.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'version': 1, 'cases': cases}))
+
+        state = dict(run_id='new', status='completed', base_commit='base',
+                     tasks=[dict(id='a', status='accepted'), dict(id='b', status='blocked', dependencies=[])])
+        with tempfile.TemporaryDirectory() as tmp:
+            old, new = Path(tmp)/'old', Path(tmp)/'new'
+            put(old, 'a', 1, note('kept', 'advisory'), note('settled', 'advisory'), note('defect', 'failed'))
+            put(new, 'a', 1, note('settled', 'passed'), note('defect', 'advisory'))
+            put(new, 'b', 1, note('unfinished', 'advisory'))
+            (new/'resume.json').write_text(json.dumps({'source_run_id': 'old'}))
+            found = brief_status(state, new)['advisories']
+            self.assertEqual(sorted((n['task'], n['actual']) for n in found),
+                             [('a', 'defect advisory'), ('a', 'kept advisory')])
+            self.assertNotIn('advisories', brief_status(dict(state, status='running'), new))
+            (new/'attempts/a/1/findings.json').write_text('{')
+            self.assertIn('unreadable', brief_status(state, new)['advisories'][0])
+
     def test_stop_with_no_tasks_is_preserved(self):
         with tempfile.TemporaryDirectory() as tmp:
             view = brief_status(dict(run_id='r', status='stopped'), Path(tmp))

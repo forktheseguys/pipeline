@@ -506,6 +506,34 @@ def tick_all(repo):
             if p.returncode: results.append({'run_id':rd.name,'error':p.stderr[-1000:]})
     return results
 
+def advisories(state, run_dir):
+    """What reviewers noted but let pass and no later review settled, over this run and those it continues."""
+    import repair_policy
+    accepted = {t['id'] for t in state.get('tasks') or [] if t['status'] == 'accepted'}
+    lineage, seen = [], set()
+    while run_dir.is_dir() and run_dir.name not in seen:
+        seen.add(run_dir.name)
+        lineage.insert(0, run_dir)
+        link = run_dir/'resume.json'
+        source = load_json(link).get('source_run_id') if link.is_file() else None
+        if not source: break
+        run_dir = run_dir.parent/Path(source).name
+    batches = {}
+    for rd in lineage:
+        for path in sorted((rd/'attempts').glob('*/*/findings.json'), key=lambda p: p.stat().st_mtime):
+            if path.parts[-3] in accepted:
+                batches.setdefault(path.parts[-3], []).append(dict(load_json(path), independent=True))
+    return [dict(task=task, **{k: str(c['history'][-1]['case'][k])[:400] for k in ('criterion', 'path', 'input', 'actual')})
+            for task, found in batches.items() for c in repair_policy.matrix(found)['cases'] if c['status'] == 'advisory']
+
+
+def open_advisories(state, run_dir):
+    try:
+        return advisories(state, run_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return [{'unreadable': str(exc)[:300], 'path': str(run_dir/'attempts')}]  # Say so; the status matters more.
+
+
 def brief_status(state, run_dir):
     """Read-only diagnostic view. Historical attempt failures never change the verdict."""
     tasks = state.get('tasks') or []
@@ -548,6 +576,7 @@ def brief_status(state, run_dir):
                 accepted_tasks=sum(t['status'] == 'accepted' for t in tasks), total_tasks=len(tasks),
                 checkpoint=state.get('accepted_checkpoint') or state.get('base_commit'),
                 remaining_run_spawns=max(0, cap-state['spawns']) if cap is not None and 'spawns' in state else None,
+                **({'advisories': open_advisories(state, run_dir)} if state['status'] in ('completed', 'blocked') else {}),
                 blockers=blockers, final_checks={k: checks[k] for k in ('status','passed','reason','evidence') if k in checks})
 
 

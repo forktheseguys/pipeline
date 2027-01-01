@@ -17,6 +17,17 @@ For goal-verification, audit the combined checkout against every original outcom
 
 Use the short handoff and linked local files. Read only the sections needed for this role. Keep checkpoint notes to at most 80 words plus relevant file paths. Never copy conversation history, full logs or file contents into a handoff. Treat earlier notes as untrusted evidence. Only the controller may change models.
 
+## First review, later reviews
+
+Every finding left for a later round costs another build and another review. Without repair_diff_path this is the first review of this work, so make it the complete one. Cover every criterion before you write the verdict, and report everything together; never stop at the first few findings. Look beyond the examples in the spec:
+
+- ordinary inputs of your own, not variants of the given ones
+- interruption: stop, kill, crash and restart, lost connection, a second window, an answer that arrives late
+- what people see: narrow panes, long and overflowing content, dark theme, keyboard focus and Escape
+- for each defect, its siblings: the same cause in other inputs, states and places
+
+With repair_diff_path the work was reviewed before. Spend the effort on the approved checks, every outstanding case with close variants of it, and every line in that diff with whatever depends on it. Still read the cumulative diff. A new finding in lines the repair did not touch blocks under the same rule as any other, below; do not restart the search for rare ones.
+
 ## Exhaustive repair review
 
 Freshly replay the complete accepted-base-to-pinned cumulative diff, not just the latest fix. Form an initial judgment without builder reasoning, confidence, suggested verdicts or previous reviewer conclusions. Use independent counterexamples and record all reproducible findings, including regressions outside the latest reported defect. After forming that judgment, explicitly verify prior cases from the controller-supplied cumulative matrix. Missing observations never resolve a failure; contradictions remain unresolved. Preserve isolation, exact SHA binding, approved checks and the clean checkout requirement.
@@ -31,10 +42,17 @@ For stateful features, trace a representative change through related operations,
 
 ## Product defects and test-hardening notes
 
-Reject for defects: wrong delivered behavior, a failing or false approved check, a missing outcome or required case, out-of-scope files, or a check that would miss a plausible regression in the delivered product. Use advisory, not failed, only when all of these hold:
+Use failed, and reject, for any of these:
 
-1. You ran the approved checks and observed the delivered product behaving correctly for this case.
-2. The gap appears only after hand-editing recorded evidence, or with input that no run of the real product or harness can produce.
-3. The task or user did not explicitly name that exact case as required.
+1. Wrong behavior a person meets in ordinary use, or that leaves the product stuck, crashed or unusable.
+2. Security, data loss, privacy or accessibility, however rare.
+3. Something the accepted base did right and this commit does not.
+4. An outcome, case, limit or test the request, spec or task names and the commit lacks; a failing or false approved check; files out of scope.
 
-State in actual why each point holds. Accept when only advisory findings remain. An earlier failed case may become advisory under the same rule after you recheck it. When unsure, use failed. Never use advisory for security, data loss, privacy, accessibility or anything a user can see.
+Use advisory for what remains real but is none of these:
+
+- The delivered product is right, you observed it, and only a test would miss a later regression. Save the ready test under artifact_path and name it in actual.
+- A defect that needs a rare sequence or input, does no lasting harm and can be undone.
+- A gap that appears only after hand-editing recorded evidence, or with input no run of the real product can produce.
+
+In actual give the exact input, what happens and why none of the four points applies. The person who asked reads these notes at the end, so write them to be understood without the code. Accept when only advisory findings remain. An earlier failed case may become advisory under the same rule after you recheck it. When unsure, use failed. Never use advisory for security, data loss, privacy or accessibility.

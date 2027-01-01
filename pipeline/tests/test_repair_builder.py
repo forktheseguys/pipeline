@@ -76,8 +76,14 @@ class Replay(Flow, unittest.TestCase):
     def test_advisory_findings_allow_acceptance(self):
         rd=self.running(); task,commit=self.finish_build(rd)
         task=self.reject(rd,task,commit)['tasks'][0]
+        rejected=task['repair_seed']['binding']['candidate']
         task,commit=self.finish_build(rd,42)
         path=Path(task['review_worktree'])/'.pipeline-artifacts/findings.json'
+        given=[load_json(p) for p in path.parent.glob('inputs-*-review-*/instructions.json')]
+        self.assertEqual(len(given),1)
+        repair=Path(given[0]['repair_diff_path']).read_text()
+        self.assertIn('+42',repair); self.assertNotEqual(repair,Path(given[0]['diff_path']).read_text())
+        self.assertNotEqual(rejected,commit)
         self.report(task,'accepted',commit); batch=load_json(path)
         batch['cases'].append(dict(criterion='K2',check='forged-record',path='answer.txt',location='value',
             input='hand-edited evidence',expected='rejected',actual='accepted; product verified correct',outcome='advisory'))

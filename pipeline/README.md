@@ -164,7 +164,9 @@ Keep notes about a recovery to at most 80 words plus paths to the complete local
 
 Recovery review evidence is cumulative. Each opted-in reviewer receives matrix_path and must independently resolve every outstanding case after its initial inspection and approved checks. Acceptance with unresolved, unknown or contradictory findings cannot integrate. Empty rejection sidecars retain the rejection report. Verified legacy rejection reports enter the same matrix; missing or unbound evidence blocks recovery. Legacy retries still start from the accepted checkpoint, with opt-in limited to a newly prepared continuation. Strategy identities remain consumed per origin across the entire verified lineage, including intervening strategies and zero-build continuations; an earlier strategy cannot renew allowance.
 
-Reviewers can record a case as advisory when the delivered product behaves correctly and the gap needs hand-edited evidence or input no real run can produce. Advisory cases stay in findings.json and the matrix but do not block acceptance. The rule is in pipeline-review/SKILL.md; when unsure the outcome is failed.
+Reviewers can record a case as advisory when it is real but should not cost another round: a test missing for behavior that is right, a rare defect that does no lasting harm, or a gap only hand-edited evidence can show. Security, data loss, privacy and accessibility always block. Advisory cases stay in findings.json and the matrix and do not block acceptance. `status --brief` of a finished run lists those still open across its whole lineage as `advisories`, for the coordinator to report. The rule is in pipeline-review/SKILL.md; when unsure the outcome is failed.
+
+A review after a repair also gets repair_diff_path, the diff from the rejected candidate to the new commit, and concentrates on it and on the outstanding cases.
 
 ## Unchanged repair seeds and checkpoint ownership
 

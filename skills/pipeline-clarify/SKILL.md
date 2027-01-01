@@ -20,7 +20,9 @@ mappings (including imports through reexports) belongs in one task owning all re
 files. A later dependent task or independent parallel owner cannot repair an earlier
 broken checkpoint. Inspect these boundaries at the supplied Git checkpoint, declare
 ownership explicitly, and run common.validate_boundaries before presenting the plan.
-Preserve parallelism for unrelated files and compatible changes; do not serialize all
+Search the whole checkout, docs, tools and tests included, for users of every export or
+file a task changes, and give that task those files: a fix outside expected_files costs a
+whole round. Preserve parallelism for unrelated files and compatible changes; do not serialize all
 work merely because files import one another.
 
 Plan a final task named goal-verification. It may be the only task for a small request. Give it every other task ID as a direct dependency. Map each outcome from the original request to observable acceptance evidence in the spec. Its job is to verify the combined result against all outcomes, repair uncovered gaps within the approved files and rerun checks. List only the literal files it may repair, within the original request. Budget for its builder and reviewer. Include end-to-end integration checks that would fail if an outcome were missing. Explain this repair scope, the spawn and time ceilings, and model order in settings.json before approval.
