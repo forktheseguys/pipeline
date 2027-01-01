@@ -129,7 +129,9 @@ class Replay(unittest.TestCase):
                 target=self.running(); state=controller.tick(target,self.backend)
                 task=state['tasks'][0]; now=state['started_at']+2000
                 task.update(heartbeat=now,attempt_started_at=now,last_activity=now)
-                if boundary=='lease': task['heartbeat']=now-121
+                if boundary=='lease':
+                    task['heartbeat']=now-121
+                    self.backend.threads[task['thread_id']]['model']=None  # A confirmed worker would go on.
                 if boundary=='attempt': task['attempt_started_at']=now-1800
                 if boundary=='inactivity':
                     task['last_activity']=now-600

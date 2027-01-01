@@ -20,6 +20,8 @@ def git(repo, *args):
 class ControllerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        memory = patch('environment.memory_short', return_value=False)  # Never this machine's own.
+        self.memory_short = memory.start(); self.addCleanup(memory.stop)
         self.root = Path(self.tmp.name)
         self.repo = self.root / 'repo'; self.repo.mkdir()
         git(self.repo, 'init'); git(self.repo, 'config', 'user.name', 'Test'); git(self.repo, 'config', 'user.email', 'test@example.test')
@@ -151,8 +153,38 @@ class ControllerTests(unittest.TestCase):
         self.assertFalse(Path(t['worktree']).exists())
         self.assertIn(('stop',t['thread_id']),self.b.calls)
 
+    def test_paused_watch_keeps_working_builder(self):
+        old=self.tick()['tasks'][0]
+        s=self.tick(old['heartbeat'] + 400); new=s['tasks'][0]
+        self.assertEqual((new['thread_id'],new['attempt'],s['spawns']),(old['thread_id'],1,1))
+        self.assertNotIn(('stop',old['thread_id']),self.b.calls)
+        self.assertEqual(new['lease_reconciliation']['status'],'active')
+
+    def test_paused_watch_takes_finished_build(self):
+        old=self.tick()['tasks'][0]; self.finish_build(old)
+        new=self.tick(old['heartbeat'] + 400)['tasks'][0]
+        self.assertEqual((new['status'],new['attempt']),('reviewing',1))
+
+    def test_paused_watch_keeps_attempt_limit(self):
+        old=self.tick()['tasks'][0]
+        new=self.tick(old['heartbeat'] + 1900)['tasks'][0]
+        self.assertEqual(new['attempt'],2)
+        self.assertIn(('stop',old['thread_id']),self.b.calls)
+
+    def test_short_memory_holds_all_but_one_builder(self):
+        self.init(['a','b'])
+        self.memory_short.return_value = True
+        s=self.tick()
+        self.assertEqual([t['status'] for t in s['tasks']],['building','pending'])
+        self.assertTrue(s['memory_hold'])
+        self.memory_short.return_value = False
+        s=self.tick(2)
+        self.assertEqual([t['status'] for t in s['tasks']],['building','building'])
+        self.assertFalse(s['memory_hold'])
+
     def test_stale_lease_retries_fresh(self):
         old=self.tick()['tasks'][0]
+        self.b.threads[old['thread_id']]['model']=None  # Roam cannot say it is the same worker.
         s=self.tick(old['heartbeat'] + 121); new=s['tasks'][0]
         self.assertEqual(new['attempt'],2)
         self.assertNotEqual(new['thread_id'],old['thread_id'])
@@ -163,6 +195,7 @@ class ControllerTests(unittest.TestCase):
 
     def test_uncertain_stop_quarantines_without_cleanup(self):
         t=self.tick()['tasks'][0]; self.b.uncertain_stops.add(t['thread_id'])
+        self.b.threads[t['thread_id']]['model']=None
         s=self.tick(t['heartbeat'] + 121)
         self.assertEqual(s['status'],'quarantined')
         self.assertTrue(Path(t['worktree']).exists())

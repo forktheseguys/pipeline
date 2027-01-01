@@ -56,7 +56,7 @@ The runner skips entries Pi does not offer, without launching a worker. Pi repor
 
 The order is part of the approval. Previously frozen runs keep their original code and settings. Without `model_tiers`, each role uses its own model and optional `fallbacks` for build and review.
 
-Limits cover active workers, total execution spawns, attempts, elapsed run/attempt time, stalls, lease TTL, tick period, and check timeouts. Hard ceilings are three attempts and 24 hours. Limits are frozen at go; changing the spec, tasks, or frozen settings invalidates approval. Timeouts are enforced at ticks, so a watch must be running. `tick_seconds` accepts whole minutes from 60 through 3600.
+Limits cover active workers, total execution spawns, attempts, elapsed run/attempt time, stalls, lease TTL, tick period, and check timeouts. Hard ceilings are three attempts and 24 hours. Limits are frozen at go; changing the spec, tasks, or frozen settings invalidates approval. Timeouts are enforced at ticks, so a watch must be running. `tick_seconds` accepts whole minutes from 60 through 3600. While macOS reports memory pressure, a run with a worker active starts no further builder; `status --brief` then shows `memory_hold: true`.
 
 ## Task contract
 
@@ -92,7 +92,7 @@ Workers have a full shell: Pi's subagents have no edit-only mode, and no worker 
 
 ## Evidence
 
-State, append-only events, reports, diffs, and checks live under `.pipeline/` (ignored). Keep Pi open and the computer awake during a run. A restart is recoverable from files. Delayed reviews follow the reconciliation rules below. Expired build leases still consume an attempt.
+State, append-only events, reports, diffs, and checks live under `.pipeline/` (ignored). Keep Pi open and the computer awake during a run. A restart is recoverable from files. Delayed reviews follow the reconciliation rules below. After a pause in the watch a builder Roam confirms as the same worker goes on, within its attempt time; one it cannot confirm is replaced and consumes an attempt.
 
 ## Verification
 

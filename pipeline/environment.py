@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import uuid
 
 _GIT_LOCAL = {
@@ -24,6 +26,18 @@ def git_env(source=None):
     """Return a new subprocess env; never mutate os.environ or log its values."""
     return {key: value for key, value in (os.environ if source is None else source).items()
             if key not in _GIT_LOCAL and not key.startswith('GIT_CONFIG')}
+
+
+def memory_short():
+    """macOS's own verdict for the whole machine, other runs and apps included. Unknown counts as enough."""
+    if sys.platform != 'darwin':
+        return False
+    try:
+        level = subprocess.run(['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level'],
+                               capture_output=True, text=True, timeout=5).stdout
+        return int(level) >= 2  # 1 normal, 2 warning, 4 critical
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def _directory(root, relative):

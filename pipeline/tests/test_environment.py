@@ -7,11 +7,26 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import checks
+import environment
 from environment import check_env, git_env
+
+
+class MemoryTests(unittest.TestCase):
+    def test_reads_the_systems_verdict(self):
+        for answer, short in (('1\n', False), ('2\n', True), ('4\n', True), ('', False)):
+            with self.subTest(answer=answer), patch('environment.sys.platform', 'darwin'), \
+                    patch('environment.subprocess.run', return_value=Mock(stdout=answer)):
+                self.assertEqual(environment.memory_short(), short)
+
+    def test_unknown_or_another_system_never_holds(self):
+        with patch('environment.sys.platform', 'darwin'), patch('environment.subprocess.run', side_effect=OSError):
+            self.assertFalse(environment.memory_short())
+        with patch('environment.sys.platform', 'linux'):
+            self.assertFalse(environment.memory_short())
 
 
 class EnvironmentTests(unittest.TestCase):

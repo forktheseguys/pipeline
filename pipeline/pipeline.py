@@ -544,6 +544,7 @@ def brief_status(state, run_dir):
     cap = state.get('settings', {}).get('limits', {}).get('max_spawns')
     checks = state.get('final_checks') or {}
     return dict(run_id=state['run_id'], status=state['status'], reason=state.get('reason'),
+                memory_hold=bool(state.get('memory_hold')),
                 accepted_tasks=sum(t['status'] == 'accepted' for t in tasks), total_tasks=len(tasks),
                 checkpoint=state.get('accepted_checkpoint') or state.get('base_commit'),
                 remaining_run_spawns=max(0, cap-state['spawns']) if cap is not None and 'spawns' in state else None,

@@ -13,6 +13,7 @@ from environment import git_env
 import time
 
 import checks
+import environment
 import watchdog
 from backend import default_backend
 from model_tiers import candidates
@@ -825,24 +826,27 @@ class _Tick:
                 detail = metadata.get('error') or metadata.get('status', 'unknown')
                 self.fail(task, f'{failure}_failure: {detail}', category=failure)
                 return
-            if stale and not delayed_review:
-                self.fail(task, 'stale_lease'); return
+            if stale:
+                # A watch that paused says nothing about the worker. Only Roam's word on this same worker keeps it.
+                role = 'review' if delayed_review else 'build'
+                selected = task.get('selected_roles', {}).get(role, {})
+                known = (metadata.get('thread_id') == task['thread_id']
+                         and all(selected.get(k) and metadata.get(k) == selected[k] for k in ('provider', 'model'))
+                         and ((metadata.get('active') is True and metadata.get('status') in ('active', 'running', 'busy'))
+                              or (metadata.get('active') is False and metadata.get('status') == 'idle')))
+                if not known and not delayed_review:
+                    self.fail(task, 'stale_lease'); return
             if self.now - task['attempt_started_at'] >= self.limits['attempt_max_minutes'] * 60:
                 self.fail(task, 'attempt_timeout'); return
-            if delayed_review:
-                selected = task.get('selected_roles', {}).get('review', {})
-                identity = all(selected.get(k) and metadata.get(k) == selected[k]
-                               for k in ('provider', 'model'))
-                explicit = ((metadata.get('active') is True and metadata.get('status') in ('active', 'running', 'busy')) or
-                            (metadata.get('active') is False and metadata.get('status') == 'idle'))
-                if not identity or not explicit:
+            if stale:
+                if not known:
                     task.update(status='blocked', quarantined=True, reason='ambiguous delayed reviewer lifecycle or selection')
                     self.save()
                     return
                 task['lease_reconciliation'] = {'thread_id': task['thread_id'],
                                               'lag_seconds': lag, 'at': self.now,
                                               'status': metadata['status']}
-                self.emit('review_lease_reconciled', task, 'review', evidence=task['lease_reconciliation'])
+                self.emit(role + '_lease_reconciled', task, role, evidence=task['lease_reconciliation'])
             if metadata.get('active', True) is False:
                 task['heartbeat'] = self.refresh()
                 self.completed.append(task); return
@@ -1228,6 +1232,7 @@ class _Tick:
             except Exception as exc:
                 self.fail(task, str(exc)[:500])
         active = [t for t in self.tasks if t['status'] in ACTIVE or t.get('quarantined')]
+        self.s['memory_hold'] = False
         by_id = {t['id']:t for t in self.tasks}
         for task in self.tasks:
             if task['status'] != 'pending': continue
@@ -1238,6 +1243,10 @@ class _Tick:
                 self.emit('task_result', task, outcome='blocked', reason=task['reason']); continue
             if any(d != 'accepted' for d in deps): continue
             if len(active) >= self.limits['parallel'] or any(_overlap(task['expected_files'], a['expected_files']) for a in active): continue
+            # With nothing active a task still starts: a busy machine slows a run but never stops it.
+            if active and environment.memory_short():
+                self.s['memory_hold'] = True
+                continue
             # Reserve one review per active builder, two for this attempt, and final summary.
             if self.s['spawns'] + sum(t['status']=='building' for t in active) + 2 > self.limits['max_spawns'] - 1:
                 task.update(status='blocked', reason='spawn_budget')
