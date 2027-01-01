@@ -21,7 +21,7 @@ return await run({ argv: ["request", "--autonomous", "--", REQUEST] });
 ```
 
 - After `request`, call `run({ watch: RUN_ID, minutes: 40 })` until planning ends. Audit the plan, call `run({ argv: ["go", RUN_ID] })`, then watch again. `status`, `stop` and `resume` are `argv` commands too.
-- Ticks happen only while a watch runs. There is no background schedule. If a watch ends early with the run still `running`, start another at once; a gap over two minutes makes the controller treat builders as stale. Before leaving a run unwatched, stop it.
+- Ticks happen only while a watch runs. There is no background schedule. If a watch ends early with the run still `running`, start another at once: nothing is checked, reviewed or started in a gap, and attempt clocks keep running. `memory_hold: true` in a status means new builders wait for macOS to report normal memory again. Before leaving a run unwatched, stop it.
 - `fullAccess: true` is the checkout-scoped full access choice. Roam workers have a full shell with no edit-only mode, and without it no worker starts. Ask the user before you set it for a checkout, unless they already accepted it there or gave standing acceptance.
 - A watch retires workers no run needs, a few per round: it clears their folder and archives them. After `stop`, call `run({ retire: true })`; use it too for workers left by older runs. A `retireError` in a result means workers still hold folders. Too many held folders freeze Roam's server on macOS.
 - A retired worker has no folder of its own. Before you message one, set its `location` to its worktree again; else it works in your checkout.
