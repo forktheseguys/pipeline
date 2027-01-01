@@ -176,8 +176,9 @@ def processes_stopped(run_dir, worktree=None, controller_only=False, *, receipts
                 if receipts is None:
                     state = json.loads((Path(run_dir)/'state.json').read_text())
                     receipts = state.get('review_interruptions', {})
+                # By content, which names the exact process and checkout: preserved evidence is a copy elsewhere.
                 if (not isinstance(receipts, dict)
-                        or receipts.get(str(path.relative_to(run_dir))) != digest(record)
+                        or digest(record) not in receipts.values()
                         or not interrupted_review_process(record)):
                     return False
         except (OSError, ValueError):
@@ -610,16 +611,18 @@ class ReviewStillRunning(ValueError):
 
 
 def review_interruptions(rd, task):
-    """Called after confirmed reviewer stop. Bind evidence to this exact slot."""
+    """Called after confirmed reviewer stop. Bind evidence to this exact slot.
+
+    Notes the reviewer saved early prove nothing about its processes: what its report is worth, the caller decides.
+    """
     import candidates
     from common import digest
     tree = candidates._safe(task['review_worktree'])
     stem = f"{task['id']}-{task['attempt']}"
     artifacts = candidates._safe(tree/'.pipeline-artifacts')
     report = candidates._safe(artifacts/f'{stem}-review.json')
-    if (tree != rd/'worktrees'/('review-'+stem) or str(report) != task['report_path']
-            or report.exists() or candidates._safe(artifacts/'findings.json').exists()):
-        raise ValueError('review result or unexpected reviewer path')
+    if tree != rd/'worktrees'/('review-'+stem) or str(report) != task['report_path']:
+        raise ValueError('unexpected reviewer path')
     receipts = {}
     for path in tree.rglob('*.process.json'):
         record = candidates._read(path)

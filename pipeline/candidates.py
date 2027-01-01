@@ -56,10 +56,11 @@ def contract_digest(task):
         if not isinstance(task[key], str) or not task[key].strip():
             raise ValueError('Empty obligation')
     scope = checks._scope(task['expected_files'])
-    if scope == ['*'] or len(set(scope)) != len(scope):
+    if len(set(scope)) != len(scope):
         raise ValueError('Candidate requires unambiguous literal scope')
-    for name in scope:
-        _literal(name)
+    if scope != ['*']:  # Any file, as when such a commit is accepted. The commit walk checks each real name.
+        for name in scope:
+            _literal(name)
     checks._commands([task[k] for k in ('lint', 'tests', 'check')])
     return _digest({key: task[key] for key in keys})
 
@@ -181,6 +182,9 @@ def _validate(repo, rd, binding, require_worktree):
             raise ValueError('Merge or unverified history')
         names = _git(repo, 'diff', '--name-only', '--no-renames', '-z', parent, commit, '--').stdout.decode('utf-8').split('\0')
         for name in filter(None, names):
+            if b['task']['expected_files'] == ['*']:
+                _unreserved(name)
+                continue
             _literal(name)
             if name not in b['task']['expected_files']:
                 raise ValueError('Intermediate commit escapes scope')

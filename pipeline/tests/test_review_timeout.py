@@ -17,7 +17,7 @@ class ReviewTimeout(Flow, unittest.TestCase):
         atomic_json(record,dict(state='running',controller_owned=False,worktree=task['review_worktree'],
                                 command=task['tests'],pid=2000000001,pgid=2000000001,supervisor_pid=2000000002))
         state = load_json(rd/'state.json')
-        state['tasks'][0]['attempt_started_at'] -= 1900
+        state['tasks'][0]['attempt_started_at'] -= state['settings']['limits']['attempt_max_minutes']*60 + 100
         atomic_json(rd/'state.json',state)
         return rd, record, sha
 
@@ -32,6 +32,35 @@ class ReviewTimeout(Flow, unittest.TestCase):
         self.assertEqual(load_json(record)['state'],'running')
         self.assertTrue(checks.processes_stopped(rd))
         self.assertEqual(self.tick(rd)['tasks'][0]['attempt'],2)
+
+    def test_early_notes_do_not_lock_the_run(self):
+        rd, record, sha = self.interrupted()
+        atomic_json(record.parents[1]/'findings.json',{'version':1,'cases':[]})
+        state = self.tick(rd); task = state['tasks'][0]
+        self.assertEqual((state['status'],task['status'],task['attempt'],task['commit']),('running','reviewing',2,sha))
+
+    def verdict(self, status, written):
+        rd, record, sha = self.interrupted()
+        task = load_json(rd/'state.json')['tasks'][0]
+        self.report(task,status,sha)
+        at = task['attempt_started_at'] + written
+        os.utime(task['report_path'],(at,at))
+        return self.tick(rd), sha
+
+    def test_verdict_written_in_time_counts(self):
+        state, sha = self.verdict('accepted',60)
+        self.assertEqual((state['tasks'][0]['status'],state['tasks'][0]['attempt']),('accepted',1))
+
+    def test_rejection_written_in_time_goes_to_repair(self):
+        state, sha = self.verdict('rejected',60); task = state['tasks'][0]
+        self.assertEqual(state['status'],'running',task.get('reason'))
+        self.assertFalse(task.get('quarantined'))
+        self.assertIn('review_reported_failure',str(task.get('feedback')))
+
+    def test_late_verdict_is_reviewed_afresh(self):
+        limit = 60*load_json(pipeline.SETTINGS)['limits']['attempt_max_minutes']
+        state, sha = self.verdict('accepted',limit+50); task = state['tasks'][0]
+        self.assertEqual((state['status'],task['status'],task['attempt']),('running','reviewing',2))
 
     def test_legacy_recovery(self):
         rd, record, sha = self.interrupted()

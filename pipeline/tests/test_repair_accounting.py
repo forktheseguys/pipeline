@@ -127,12 +127,12 @@ class Replay(unittest.TestCase):
             with self.subTest(boundary=boundary):
                 if boundary != 'lease': self.setUp()
                 target=self.running(); state=controller.tick(target,self.backend)
-                task=state['tasks'][0]; now=state['started_at']+2000
+                task=state['tasks'][0]; limit=60*state['settings']['limits']['attempt_max_minutes']; now=state['started_at']+limit+200
                 task.update(heartbeat=now,attempt_started_at=now,last_activity=now)
                 if boundary=='lease':
                     task['heartbeat']=now-121
                     self.backend.threads[task['thread_id']]['model']=None  # A confirmed worker would go on.
-                if boundary=='attempt': task['attempt_started_at']=now-1800
+                if boundary=='attempt': task['attempt_started_at']=now-limit
                 if boundary=='inactivity':
                     task['last_activity']=now-600
                     # Preserve a stable watchdog observation across ticks.

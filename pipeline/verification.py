@@ -90,6 +90,8 @@ def _timeout_evidence(repo, rd, task, checkpoint):
             or any(r['passed'] is not True for r in batch['results'])
             or [r['command'] for r in batch['results']] != [task[k] for k in ('lint','tests','check')]):
         raise ValidationError('missing or conflicting timeout evidence')
+    if candidates._safe(task['report_path']).exists():
+        raise ValidationError('review result exists')
     receipts = checks.review_interruptions(rd, task)
     return dict(task=tid, commit=commit, checkpoint=checkpoint, prior_slots=n,
                 workers=[e['thread_id'] for e in events[:2]], processes=receipts,

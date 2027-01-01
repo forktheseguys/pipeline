@@ -26,7 +26,7 @@
     "max_spawns": 30,
     "max_attempts": 3,
     "run_hours": 24,
-    "attempt_max_minutes": 30,
+    "attempt_max_minutes": 45,
     "permission_stall_minutes": 10,
     "lease_ttl_ticks": 2,
     "tick_seconds": 60,

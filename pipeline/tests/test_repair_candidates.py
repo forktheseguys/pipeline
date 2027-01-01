@@ -131,7 +131,7 @@ class Replay(unittest.TestCase):
         with self.assertRaises(ValueError):
             candidates.seed(self.repo, self.rd, receipt, self.task, self.base)
         owner.write_text(owner_data)
-        for name in ['../outside', '.git/config', '.pipeline-artifacts/output', '*', 'answer?.txt']:
+        for name in ['../outside', '.git/config', '.pipeline-artifacts/output', 'answer?.txt']:
             with self.subTest(path=name), self.assertRaises(ValueError):
                 candidates.contract_digest(dict(self.task, expected_files=[name]))
         path = self.rd / receipt['receipt']
@@ -151,6 +151,21 @@ class Replay(unittest.TestCase):
         self.git('update-ref', receipt['ref'], self.base)
         with self.assertRaises(ValueError):
             candidates.seed(self.repo, self.rd, receipt, self.task, self.base)
+
+    def test_open_scope_keeps_real_names_and_refuses_reserved_ones(self):
+        self.task['expected_files'] = ['*']
+        self.commit('[slug].txt', 'a route\n')
+        receipt = candidates.preserve(self.repo, self.rd, self.binding())
+        work = candidates.seed(self.repo, self.rd, receipt, self.task, self.base)
+        self.assertEqual((work / '[slug].txt').read_text(), 'a route\n')
+        with self.assertRaises(ValueError):
+            candidates.contract_digest(dict(self.task, expected_files=['*', 'answer.txt']))
+        (self.work / '.claude').mkdir()
+        (self.work / '.claude/settings.local.json').write_text('{}')
+        self.git('add', '-f', '.claude/settings.local.json', cwd=self.work)
+        self.git('commit', '-qm', 'reserved', cwd=self.work)
+        with self.assertRaisesRegex(ValueError, 'Reserved'):
+            candidates.preserve(self.repo, self.rd, self.binding())
 
     def test_deletions_renames_binary_and_merges(self):
         self.git('reset', '--hard', self.base, cwd=self.work)

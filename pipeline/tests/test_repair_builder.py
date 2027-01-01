@@ -73,6 +73,21 @@ class Replay(Flow, unittest.TestCase):
         self.assertTrue(Path(task['worktree']).exists())
         self.assertEqual(len([c for c in self.backend.calls if c[0]=='spawn']),2)
 
+    def test_rejected_open_scope_is_repaired_not_locked(self):
+        self.blocked(self.rd)
+        manifest=load_json(self.rd/'tasks.json'); manifest['tasks'][0]['expected_files']=['*']
+        fresh=Path(pipeline.request(self.repo,'Write answer',self.backend,launch=False)['path'])
+        (fresh/'spec.md').write_text('K1 preserve header and K2 return 42')
+        atomic_json(fresh/'tasks.json',manifest); pipeline.go(self.repo,fresh.name,self.backend)
+        self.blocked(fresh); rd=self.successor(fresh)
+        task,commit=self.finish_build(rd)
+        state=self.reject(rd,task,commit); task=state['tasks'][0]
+        self.assertEqual((state['status'],task['status'],task['attempt']),('running','building',2),task.get('reason'))
+        self.assertEqual(task['repair_seed']['binding']['candidate'],commit)
+        self.assertEqual((Path(task['worktree'])/'answer.txt').read_text(),'header\n41\n')
+        task,commit=self.finish_build(rd,42); self.report(task,'accepted',commit); self.backend.finish(task['thread_id'])
+        self.assertEqual(self.finish_summary(rd,self.tick(rd))['status'],'completed')
+
     def test_advisory_findings_allow_acceptance(self):
         rd=self.running(); task,commit=self.finish_build(rd)
         task=self.reject(rd,task,commit)['tasks'][0]

@@ -360,7 +360,25 @@ class _Tick:
                 stopped = False
         task.pop('review_drain', None)
         self.save()
+        if stopped and self.verdict_in_time(task):
+            # Only the reviewer's last words were cut off. The ordinary path still validates every part of it.
+            try:
+                self.finished(task)
+            except TickBudget:
+                raise
+            except Exception as exc:
+                self.fail(task, str(exc)[:500])
+            return
         self.replace_reviewer(task, reason, 'infrastructure', stopped)
+
+    def verdict_in_time(self, task):
+        try:
+            report = Path(task['report_path'])
+            written = report.stat().st_mtime
+            limit = task['attempt_started_at'] + self.limits['attempt_max_minutes'] * 60
+            return not report.is_symlink() and task['attempt_started_at'] <= written <= limit
+        except OSError:
+            return False
 
     def fail(self, task, reason, terminal=False, category=None):
         stopped = self.stop(task)
